@@ -455,10 +455,12 @@ async function resetUserContext() {
 
 function updateLife(status) {
   lifeStatus = status;
-  $('#life-activity').textContent = `Сейчас: ${status.currentActivity.title}`;
-  $('#life-mood').textContent = `${status.mood.value}/5 · ${status.mood.label.toLowerCase()}`;
+  $('#life-activity').textContent = activityPhrase(status.currentActivity);
+  $('#life-activity').title = status.currentActivity.title;
+  $('#life-mood').textContent = moodPhrase(status.mood.value);
+  $('#life-mood').title = `${status.mood.value}/5`;
   $('#life-mood').dataset.mood = status.mood.value;
-  $('#life-mood').setAttribute('aria-label', `Настроение ${status.mood.value} из 5: ${status.mood.label}`);
+  $('#life-mood').setAttribute('aria-label', `${moodPhrase(status.mood.value)}, ${status.mood.value} из 5`);
   if (panel.open && openPanelType === 'life') {
     const scrollTop = panel.scrollTop;
     const content = $('#panel-content');
@@ -468,15 +470,50 @@ function updateLife(status) {
   }
 }
 
+function activityPhrase(activity) {
+  const phrases = {
+    'Сон': 'Сплю',
+    'Завтрак и утренние дела': 'Завтракаю и собираюсь на день',
+    'Неспешное утро': 'Никуда не спешу',
+    'Прогулка перед работой': 'Гуляю перед работой',
+    'Эскизы для проекта': 'Рисую эскизы для проекта',
+    'Обсуждение макетов с Дашей': 'Обсуждаю макеты с Дашей',
+    'Работа над иллюстрациями': 'Рисую иллюстрации',
+    'Обед и перерыв': 'Обедаю и немного отдыхаю',
+    'Доработка макетов': 'Дорабатываю макеты',
+    'Подготовка презентации': 'Готовлю презентацию',
+    'Правки по проекту': 'Делаю правки по проекту',
+    'Сборка материалов для клиента': 'Собираю материалы для клиента',
+    'Покупки и дорога домой': 'Иду домой, по пути за продуктами',
+    'Ужин и домашние дела': 'Готовлю ужин и занимаюсь домом',
+    'Встреча с Алиной': 'Провожу время с Алиной',
+    'Уборка и стирка': 'Убираюсь и стираю вещи',
+    'Вечер с Никитой': 'Провожу вечер с Никитой',
+    'Тихий час для себя': 'Отдыхаю в тишине',
+    'Книга перед сном': 'Читаю перед сном',
+    'Прогулка и время для себя': 'Гуляю и отдыхаю',
+    'Пауза после непростого разговора': 'Беру паузу после непростого разговора',
+    'Прогулка после удачной работы': 'Гуляю после работы',
+    'Закончить отложенные домашние дела': 'Доделываю домашние дела',
+    'Свободный час после домашних дел': 'Отдыхаю, с домашними делами закончила',
+    'Обновляю планы': 'Решаю, чем заняться дальше',
+  };
+  return phrases[activity.title] || { work: 'Занимаюсь работой', rest: 'Отдыхаю', chores: 'Занимаюсь домашними делами' }[activity.category] || 'Занимаюсь своими делами';
+}
+
+function moodPhrase(value) {
+  return { 1: 'Ужасное настроение', 2: 'Не в настроении', 3: 'Обычное настроение', 4: 'Хорошее настроение', 5: 'Отличное настроение' }[value] || 'Прислушиваюсь к себе';
+}
+
 function renderLifePanel(content) {
   if (!lifeStatus) { content.append(node('p', '', 'Загружаем состояние Кати…')); return; }
   const status = lifeStatus;
   const summary = node('div', 'life-summary');
-  summary.append(node('span', 'life-eyebrow', 'СЕЙЧАС'), node('h3', '', status.currentActivity.title));
+  summary.append(node('span', 'life-eyebrow', 'СЕЙЧАС'), node('h3', '', activityPhrase(status.currentActivity)));
   const mood = node('div', 'mood-scale');
   mood.setAttribute('aria-label', `Настроение ${status.mood.value} из 5`);
   for (let i = 1; i <= 5; i++) mood.append(node('span', i <= status.mood.value ? 'mood-point filled' : 'mood-point'));
-  mood.append(node('strong', '', `${status.mood.value}/5 · ${status.mood.label}`));
+  mood.append(node('strong', '', `${status.mood.value}/5 · ${moodPhrase(status.mood.value)}`));
   summary.append(mood, node('p', '', '1 — ужасное · 3 — среднее · 5 — отличное'));
   content.append(summary);
   if (!status.synchronization.caughtUp) content.append(node('p', 'life-sync-note', 'Есть ещё не учтённое сообщение. Повторите его отправку, чтобы обновить состояние.'));
