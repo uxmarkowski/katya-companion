@@ -1,3 +1,5 @@
+import { katya } from '/persona.js';
+
 const $ = selector => document.querySelector(selector);
 const main = $('#main');
 const form = $('#chat-form');
@@ -101,7 +103,7 @@ function appendMessage(message) {
   const article = node('article', `message ${message.role}`);
   const label = node('div', 'message-label');
   if (message.role === 'assistant') label.append(icon('spark'));
-  label.append(document.createTextNode(message.role === 'user' ? 'Вы' : 'Твой AI'));
+  label.append(document.createTextNode(message.role === 'user' ? 'Вы' : 'Катя'));
   const content = node('div', 'message-content');
   if (message.role === 'assistant') renderMarkdown(message.content, content);
   else content.textContent = message.content;
@@ -162,7 +164,7 @@ function appendThinking() {
   const el = node('div', 'message assistant');
   el.id = 'thinking';
   el.setAttribute('aria-label', 'Помощница готовит ответ');
-  const label = node('div', 'message-label', 'Твой AI');
+  const label = node('div', 'message-label', 'Катя');
   const dots = node('div', 'typing');
   dots.append(node('span'), node('span'), node('span'));
   el.append(label, dots, node('p', 'typing-label', 'Проверяю детали. Если нужно — загляну в интернет.'));
@@ -265,8 +267,8 @@ function listPanel(items, numbered = false) {
 function openPanel(type) {
   const content = $('#panel-content');
   content.replaceChildren();
-  const titles = { how: 'Всё начинается с вопроса', features: 'Чем я могу помочь', characters: 'С кем поговорим?', history: 'Наши разговоры', settings: 'Ваше пространство', profile: 'Рада, что вы здесь', menu: 'Куда заглянем?' };
-  $('#panel-title').textContent = titles[type] || 'Твой AI';
+  const titles = { how: 'Всё начинается с вопроса', features: 'Чем я могу помочь', characters: 'Катя и её близкие', history: 'Наши разговоры', settings: 'Ваше пространство', profile: 'Рада, что вы здесь', menu: 'Куда заглянем?' };
+  $('#panel-title').textContent = titles[type] || 'Катя';
 
   if (type === 'how') {
     content.append(listPanel([
@@ -288,11 +290,16 @@ function openPanel(type) {
   } else if (type === 'characters') {
     const card = node('div', 'character-preview');
     const img = document.createElement('img');
-    img.src = '/assets/character.png'; img.alt = 'Текущая помощница';
+    img.src = '/assets/character.png'; img.alt = katya.name;
     const description = node('div');
-    description.append(node('strong', '', 'Твоя помощница'), node('p', '', 'Любопытная, спокойная и всегда готова разобраться.'), node('span', 'selected-tag', '● Сейчас с вами'));
+    description.append(node('strong', '', katya.name), node('p', '', `${katya.age} лет · ${katya.occupation}`), node('span', 'selected-tag', '● Сейчас с вами'));
     card.append(img, description);
-    content.append(card, node('p', '', 'Пока здесь один персонаж — тот самый из вашего прототипа.'));
+    content.append(card, node('p', 'character-bio', katya.bio));
+    content.append(node('h3', 'circle-title', 'Люди, которые рядом'));
+    content.append(listPanel(katya.circle.map(person => [
+      `${person.name}, ${person.age} · ${person.role.toLowerCase()}`,
+      person.bio,
+    ])));
   } else if (type === 'history') {
     content.append(node('p', '', preferences.saveHistory ? 'Разговоры хранятся только в этом браузере.' : 'Сохранение истории выключено в настройках.'));
     const fresh = node('button', 'panel-primary', '+ Новый разговор');

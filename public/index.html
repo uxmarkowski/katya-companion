@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e0e6f0">
-  <meta name="description" content="Твой AI — поговорим, найдём ответ и разберёмся вместе.">
-  <title>Твой AI — давай разберёмся</title>
+  <meta name="description" content="Катя — поговорим, найдём ответ и разберёмся вместе.">
+  <title>Катя — давай разберёмся</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <script src="/app.js" type="module"></script>
 </head>
 <body>
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -24,7 +24,7 @@
   </svg>
 
   <header class="header">
-    <a class="brand" href="/" aria-label="Твой AI — главная"><svg><use href="#i-spark"/></svg><span>Твой AI</span></a>
+    <a class="brand" href="/" aria-label="Катя — главная"><svg><use href="#i-spark"/></svg><span>Катя</span></a>
     <nav class="navigation" aria-label="Основное меню">
       <button data-panel="how">Как это работает</button>
       <button data-panel="features">Возможности</button>
@@ -49,7 +49,7 @@
       </div>
 
       <div class="character-wrap">
-        <img class="character" src="/assets/character.png" alt="Ваша ИИ-помощница с тёмными кудрями в розовых брюках" width="736" height="921" fetchpriority="high">
+        <img class="character" src="/assets/character.png" alt="Катя — девушка с тёмными кудрями в розовых брюках" width="736" height="921" fetchpriority="high">
       </div>
 
       <aside class="welcome-card" id="welcome-card">
@@ -83,7 +83,7 @@
   <footer class="footer"><button data-panel="settings"><svg class="icon"><use href="#i-settings"/></svg>Настройки</button><span>На базе <a href="https://nano-gpt.com" target="_blank" rel="noopener noreferrer">NanoGPT <span aria-hidden="true">↗</span></a></span></footer>
 
   <dialog class="panel" id="panel" aria-labelledby="panel-title">
-    <div class="panel-header"><span class="panel-eyebrow">ТВОЙ AI</span><button class="icon-button" id="close-panel" aria-label="Закрыть"><svg class="icon"><use href="#i-close"/></svg></button></div>
+    <div class="panel-header"><span class="panel-eyebrow">Катя</span><button class="icon-button" id="close-panel" aria-label="Закрыть"><svg class="icon"><use href="#i-close"/></svg></button></div>
     <h2 id="panel-title"></h2>
     <div id="panel-content"></div>
   </dialog>
