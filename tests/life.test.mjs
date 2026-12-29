@@ -13,7 +13,7 @@ const neutral = { moodDelta: 0, summary: 'Обычная реплика.', chang
 const reply = async () => ({ content: 'Давай разберёмся.', sources: [] });
 function engineAt(at = start, options = {}) {
   let time = at;
-  const engine = new LifeEngine({ now: () => time, random: () => .1, timeZone: TZ, analyze: async () => neutral, ...options });
+  const engine = new LifeEngine({ now: () => time, random: () => .1, followUpRandom: () => .9, timeZone: TZ, analyze: async () => neutral, ...options });
   return { engine, setTime: value => { time = value; } };
 }
 const message = (id, text = 'Привет') => ({ messageId: id, text });

@@ -19,6 +19,10 @@ let lifeStatus = null;
 let statusRefreshing = false;
 let openPanelType = null;
 let selectedLifeDay = 'today';
+let userContext = { version: 0, facts: [], factCount: 0, updatedAt: 0 };
+let profileScope = null;
+let resettingContext = false;
+let resetRequestId = null;
 let toastTimer;
 
 try {
@@ -146,6 +150,8 @@ function saveHistory() {
     id: current.id,
     updatedAt: Date.now(),
     messages: structuredClone(current.messages),
+    contextVersion: current.contextVersion ?? userContext.version,
+    profileScope,
   };
   chats = [snapshot, ...chats.filter(c => c.id !== current.id)].slice(0, 30);
   try { localStorage.setItem(STORE, JSON.stringify(chats)); }
@@ -155,7 +161,7 @@ function saveHistory() {
 function updateInput() {
   input.style.height = 'auto';
   input.style.height = `${Math.min(input.scrollHeight, 135)}px`;
-  send.disabled = busy || !connection.configured || !input.value.trim();
+  send.disabled = busy || resettingContext || !connection.configured || !input.value.trim();
 }
 
 function updatePresence() {
@@ -195,10 +201,11 @@ async function requestAnswer() {
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messageId: lastUser.id, messages: current.messages.slice(-39).map(({ role, content }) => ({ role, content })) }),
-      signal: AbortSignal.timeout(115000),
+      body: JSON.stringify({ messageId: lastUser.id, contextVersion: userContext.version, messages: current.messages.slice(-39).map(({ role, content }) => ({ role, content })) }),
+      signal: AbortSignal.timeout(175000),
     });
     const result = await response.json();
+    if (result.userContext) updateUserContext(result);
     if (result.life) updateLife(result.life);
     if (!response.ok) throw new Error(result.error || 'Не удалось получить ответ.');
     if (typeof result.content !== 'string' || !result.content.trim()) throw new Error('Получен пустой ответ. Повторите запрос.');
@@ -229,8 +236,12 @@ async function requestAnswer() {
 form.addEventListener('submit', event => {
   event.preventDefault();
   const text = input.value.trim();
-  if (!text || busy) return;
+  if (!text || busy || resettingContext) return;
   if (!connection.configured) { notify('Подключите NanoGPT в локальном файле .env.'); return; }
+  if ((current.contextVersion ?? userContext.version) !== userContext.version || (current.profileScope && current.profileScope !== profileScope)) {
+    current = { id: crypto.randomUUID(), messages: [], contextVersion: userContext.version, profileScope, updatedAt: Date.now() };
+    failed = false;
+  }
   if (failed && current.messages.at(-1)?.role === 'user') current.messages.pop();
   failed = false;
   current.messages.push({ id: crypto.randomUUID(), role: 'user', content: text });
@@ -251,7 +262,7 @@ $('#retry').addEventListener('click', () => { if (!busy && failed) void requestA
 
 function newChat() {
   if (busy) { notify('Дождитесь ответа — затем начнём новый разговор.'); return; }
-  current = { id: crypto.randomUUID(), messages: [], updatedAt: Date.now() };
+  current = { id: crypto.randomUUID(), messages: [], contextVersion: userContext.version, profileScope, updatedAt: Date.now() };
   failed = false;
   input.value = '';
   renderConversation();
@@ -259,7 +270,7 @@ function newChat() {
   if (panel.open) panel.close();
   input.focus();
 }
-$('#new-chat').addEventListener('click', newChat);
+$('#new-chat').addEventListener('click', () => openPanel('history'));
 $('.brand').addEventListener('click', event => { event.preventDefault(); newChat(); });
 
 document.querySelectorAll('[data-prompt]').forEach(button => {
@@ -281,7 +292,7 @@ function openPanel(type) {
   openPanelType = type;
   const content = $('#panel-content');
   content.replaceChildren();
-  const titles = { how: 'Всё начинается с вопроса', features: 'Чем я могу помочь', characters: 'Катя и её близкие', life: 'День Кати', history: 'Наши разговоры', settings: 'Ваше пространство', profile: 'Рада, что вы здесь', menu: 'Куда заглянем?' };
+  const titles = { how: 'Всё начинается с вопроса', features: 'Чем я могу помочь', characters: 'Катя и её близкие', life: 'День Кати', history: 'Наши разговоры', settings: 'Ваше пространство', profile: 'Что я о тебе помню', menu: 'Куда заглянем?' };
   $('#panel-title').textContent = titles[type] || 'Катя';
 
   if (type === 'how') {
@@ -319,12 +330,17 @@ function openPanel(type) {
     renderLifePanel(content);
   } else if (type === 'history') {
     content.append(node('p', '', preferences.saveHistory ? 'История чатов хранится в этом браузере. Состояние Кати и учтённые события сохраняются отдельно на локальном сервере.' : 'Сохранение истории чатов в браузере выключено. Состояние Кати и учтённые события сохраняются на локальном сервере.'));
-    const fresh = node('button', 'panel-primary', '+ Новый разговор');
-    fresh.addEventListener('click', newChat);
+    const fresh = node('button', 'panel-primary', resettingContext ? 'Сбрасываем контекст…' : 'Сбросить контекст');
+    fresh.disabled = busy || resettingContext;
+    fresh.addEventListener('click', resetUserContext);
     content.append(fresh);
+    content.append(node('p', 'context-reset-note', 'Катя забудет сведения о вас и начнёт диалог с чистого листа. История останется для просмотра; её настроение и планы сохранятся.'));
+    const memoryButton = node('button', 'memory-link', `Что Катя помнит о вас · ${userContext.factCount}`);
+    memoryButton.addEventListener('click', () => openPanel('profile'));
+    content.append(memoryButton);
     if (!chats.length) content.append(node('p', '', 'Здесь появится ваш первый разговор после ответа помощницы.'));
     const list = node('div', 'history-list');
-    for (const chat of chats) {
+    for (const chat of chats.filter(c => !c.profileScope || c.profileScope === profileScope)) {
       const row = node('div', 'history-row');
       const button = node('button', 'history-item');
       const body = node('div', 'history-item-main');
@@ -336,6 +352,7 @@ function openPanel(type) {
         if (busy) { notify('Дождитесь завершения ответа.'); return; }
         current = structuredClone(chat); failed = false; input.value = '';
         renderConversation(); updateInput(); panel.close(); input.focus();
+        if ((chat.contextVersion ?? 0) !== userContext.version) notify('Это разговор до сброса. Новое сообщение начнёт диалог с чистого листа.');
       });
       const remove = node('button', 'history-delete', '×');
       remove.setAttribute('aria-label', 'Удалить разговор');
@@ -366,11 +383,14 @@ function openPanel(type) {
     const model = node('span');
     model.append(node('strong', '', 'Модель'), node('small', '', connection.model || 'Не подключена'));
     modelRow.append(model, node('span', 'connection', connection.configured ? '● Подключена' : 'Не подключена'));
-    content.append(modelRow, node('p', '', 'Перед ответом отдельный запрос к NanoGPT оценивает влияние сообщения на настроение и планы. Ответ и веб-поиск оплачиваются с того же баланса.'));
+    content.append(modelRow, node('p', '', 'Катя запоминает то, что вы рассказываете о себе, и учитывает настроение. Обработка сообщений и веб-поиск оплачиваются с баланса NanoGPT.'));
   } else if (type === 'profile') {
-    content.append(node('p', '', 'Это ваше личное пространство для разговоров, идей и вопросов. Для локального теста регистрация не нужна.'));
-    content.append(node('p', '', 'История чатов — в браузере. Настроение, планы и сообщения, влияющие на состояние Кати, сохраняются на локальном сервере. При отправке сообщения контекст передаётся NanoGPT для обновления состояния и ответа.'));
-    const button = node('button', 'panel-primary', 'Мои разговоры');
+    content.append(node('p', '', 'Здесь — сведения, которые вы сами рассказали Кате. Можно поправить их в разговоре или сбросить весь контекст в истории.'));
+    if (!userContext.facts.length) content.append(node('p', '', 'Пока ничего не знаю о тебе. Расскажи, чем увлекаешься или над чем сейчас работаешь.'));
+    const facts = node('ul', 'memory-facts');
+    for (const fact of userContext.facts) facts.append(node('li', '', fact.value));
+    content.append(facts, node('p', 'context-reset-note', 'Регистрация не нужна. В этом MVP память привязана к IP-адресу: на одном IP она общая. При обработке сообщений контекст передаётся NanoGPT.'));
+    const button = node('button', 'panel-primary', 'История и сброс контекста');
     button.addEventListener('click', () => openPanel('history')); content.append(button);
   } else if (type === 'menu') {
     const links = node('div', 'mobile-links');
@@ -380,6 +400,57 @@ function openPanel(type) {
     content.append(links);
   }
   if (!panel.open) panel.showModal();
+}
+
+function updateUserContext(result) {
+  const incoming = result.userContext;
+  const changedScope = profileScope !== null && profileScope !== result.profileScope;
+  if (!changedScope && incoming.version < userContext.version) return;
+  const changedVersion = incoming.version !== userContext.version;
+  profileScope = result.profileScope || profileScope;
+  userContext = incoming;
+  // Give existing local conversations a scope once; archives never repopulate server memory.
+  chats = chats.map(chat => chat.profileScope ? chat : { ...chat, profileScope, contextVersion: chat.contextVersion ?? 0 });
+  if (preferences.saveHistory) {
+    try { localStorage.setItem(STORE, JSON.stringify(chats)); } catch { /* Storage can be disabled. */ }
+  }
+  if (changedScope || (changedVersion && current.messages.length)) {
+    current = { id: crypto.randomUUID(), messages: [], contextVersion: incoming.version, profileScope, updatedAt: Date.now() };
+    failed = false;
+    renderConversation();
+  } else {
+    current.contextVersion ??= incoming.version;
+    current.profileScope ??= profileScope;
+  }
+  if (panel.open && openPanelType === 'profile') openPanel('profile');
+}
+
+async function resetUserContext() {
+  if (busy || resettingContext) return;
+  resettingContext = true;
+  resetRequestId ||= crypto.randomUUID();
+  updateInput();
+  openPanel('history');
+  try {
+    const response = await fetch('/api/context/reset', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resetId: resetRequestId, contextVersion: userContext.version }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Не удалось сбросить контекст.');
+    updateUserContext(result);
+    if (result.life) updateLife(result.life);
+    resetRequestId = null;
+    newChat();
+    notify('Контекст сброшен. Катя начнёт узнавать вас заново.');
+  } catch (error) {
+    notify(error.message || 'Не удалось сбросить контекст. Повторите попытку.');
+    void checkConnection();
+  } finally {
+    resettingContext = false;
+    updateInput();
+    if (panel.open && openPanelType === 'history') openPanel('history');
+  }
 }
 
 function updateLife(status) {
@@ -461,6 +532,7 @@ async function checkConnection() {
     const response = await fetch('/api/status');
     if (!response.ok) throw new Error();
     connection = await response.json();
+    if (connection.userContext) updateUserContext(connection);
     if (connection.life) updateLife(connection.life);
     $('#composer-caption').textContent = connection.configured ? 'Ответы с источниками. Решения — за тобой.' : 'Для ответов нужен ключ NanoGPT в локальном .env.';
   } catch {
