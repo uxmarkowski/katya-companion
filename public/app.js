@@ -315,7 +315,7 @@ function openPanel(type) {
   } else if (type === 'characters') {
     const card = node('div', 'character-preview');
     const img = document.createElement('img');
-    img.src = '/assets/character.png'; img.alt = katya.name;
+    img.src = '/assets/katya-transparent.png'; img.alt = katya.name;
     const description = node('div');
     description.append(node('strong', '', katya.name), node('p', '', `${katya.age} лет · ${katya.occupation}`), node('span', 'selected-tag', '● Сейчас с вами'));
     card.append(img, description);

@@ -24,6 +24,7 @@ const assets = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/persona.js', ['persona.js', 'text/javascript; charset=utf-8']],
   ['/assets/character.png', ['assets/character.png', 'image/png']],
+  ['/assets/katya-transparent.png', ['assets/katya-transparent.png', 'image/png']],
   ['/favicon.svg', ['favicon.svg', 'image/svg+xml']],
 ]);
 
