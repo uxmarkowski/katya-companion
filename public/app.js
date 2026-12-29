@@ -15,6 +15,10 @@ let current = { id: crypto.randomUUID(), messages: [], updatedAt: Date.now() };
 let busy = false;
 let failed = false;
 let connection = { configured: false, model: '' };
+let lifeStatus = null;
+let statusRefreshing = false;
+let openPanelType = null;
+let selectedLifeDay = 'today';
 let toastTimer;
 
 try {
@@ -104,6 +108,10 @@ function appendMessage(message) {
   const label = node('div', 'message-label');
   if (message.role === 'assistant') label.append(icon('spark'));
   label.append(document.createTextNode(message.role === 'user' ? 'Вы' : 'Катя'));
+  if (message.role === 'assistant' && message.moodAtReply?.value) {
+    label.append(node('span', 'reply-mood', ` · ${message.moodAtReply.value}/5`));
+    label.title = `Настроение в момент ответа: ${message.moodAtReply.label}`;
+  }
   const content = node('div', 'message-content');
   if (message.role === 'assistant') renderMarkdown(message.content, content);
   else content.textContent = message.content;
@@ -154,7 +162,8 @@ function updatePresence() {
   const presence = $('#presence');
   presence.classList.toggle('busy', busy);
   presence.classList.toggle('error', !connection.configured);
-  $('#presence-text').textContent = busy ? 'Думаю над ответом…' : connection.configured ? 'Онлайн · Готова помочь' : 'Нужно подключить NanoGPT';
+  const online = lifeStatus?.mood.value === 1 ? 'Онлайн · Немного не в духе' : lifeStatus?.mood.value === 2 ? 'Онлайн · На связи' : 'Онлайн · Готова помочь';
+  $('#presence-text').textContent = busy ? 'Читаю сообщение…' : connection.configured ? online : 'Нужно подключить NanoGPT';
   send.setAttribute('aria-label', busy ? 'Ожидаем ответ' : 'Отправить сообщение');
   $('#new-chat').disabled = busy;
   updateInput();
@@ -181,16 +190,19 @@ async function requestAnswer() {
   updatePresence();
   appendThinking();
   try {
+    const lastUser = current.messages.at(-1);
+    if (!lastUser.id) lastUser.id = crypto.randomUUID();
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: current.messages.slice(-39).map(({ role, content }) => ({ role, content })) }),
+      body: JSON.stringify({ messageId: lastUser.id, messages: current.messages.slice(-39).map(({ role, content }) => ({ role, content })) }),
       signal: AbortSignal.timeout(115000),
     });
     const result = await response.json();
+    if (result.life) updateLife(result.life);
     if (!response.ok) throw new Error(result.error || 'Не удалось получить ответ.');
     if (typeof result.content !== 'string' || !result.content.trim()) throw new Error('Получен пустой ответ. Повторите запрос.');
-    const answer = { role: 'assistant', content: result.content, sources: result.sources || [] };
+    const answer = { role: 'assistant', content: result.content, sources: result.sources || [], moodAtReply: result.moodAtReply };
     current.messages.push(answer);
     // Keep requests and saved conversations within the local prototype's limits.
     if (current.messages.length > 38) current.messages = current.messages.slice(-38);
@@ -210,6 +222,7 @@ async function requestAnswer() {
     busy = false;
     updatePresence();
     scrollToEnd();
+    void checkConnection();
   }
 }
 
@@ -220,7 +233,7 @@ form.addEventListener('submit', event => {
   if (!connection.configured) { notify('Подключите NanoGPT в локальном файле .env.'); return; }
   if (failed && current.messages.at(-1)?.role === 'user') current.messages.pop();
   failed = false;
-  current.messages.push({ role: 'user', content: text });
+  current.messages.push({ id: crypto.randomUUID(), role: 'user', content: text });
   input.value = '';
   renderConversation();
   updateInput();
@@ -265,9 +278,10 @@ function listPanel(items, numbered = false) {
 }
 
 function openPanel(type) {
+  openPanelType = type;
   const content = $('#panel-content');
   content.replaceChildren();
-  const titles = { how: 'Всё начинается с вопроса', features: 'Чем я могу помочь', characters: 'Катя и её близкие', history: 'Наши разговоры', settings: 'Ваше пространство', profile: 'Рада, что вы здесь', menu: 'Куда заглянем?' };
+  const titles = { how: 'Всё начинается с вопроса', features: 'Чем я могу помочь', characters: 'Катя и её близкие', life: 'День Кати', history: 'Наши разговоры', settings: 'Ваше пространство', profile: 'Рада, что вы здесь', menu: 'Куда заглянем?' };
   $('#panel-title').textContent = titles[type] || 'Катя';
 
   if (type === 'how') {
@@ -284,7 +298,7 @@ function openPanel(type) {
       ['Искать и сравнивать', 'Найти свежую информацию, сопоставить варианты и собрать ответ со ссылками на источники.'],
       ['Объяснять простыми словами', 'Разобрать сложную тему, привести пример и ответить на уточнения.'],
       ['Придумывать и писать', 'Обсудить идею, составить план, отредактировать текст или помочь сформулировать мысль.'],
-      ['Помнить нить разговора', 'Учитывать последние сообщения в текущем чате. История остаётся в вашем браузере; сообщения для ответа обрабатываются NanoGPT.'],
+      ['Помнить нить разговора', 'Учитывать текущий чат, настроение и произошедшие события. История чатов — в браузере; состояние Кати — на локальном сервере. Сообщения обрабатываются NanoGPT.'],
     ]));
     content.append(node('p', 'panel-note', 'В этом прототипе доступны диалог и веб-поиск. Действия в других приложениях пока не подключены.'));
   } else if (type === 'characters') {
@@ -300,8 +314,11 @@ function openPanel(type) {
       `${person.name}, ${person.age} · ${person.role.toLowerCase()}`,
       person.bio,
     ])));
+    content.append(node('h3', 'circle-title character-heading', 'Характер'), node('p', '', katya.character.summary));
+  } else if (type === 'life') {
+    renderLifePanel(content);
   } else if (type === 'history') {
-    content.append(node('p', '', preferences.saveHistory ? 'Разговоры хранятся только в этом браузере.' : 'Сохранение истории выключено в настройках.'));
+    content.append(node('p', '', preferences.saveHistory ? 'История чатов хранится в этом браузере. Состояние Кати и учтённые события сохраняются отдельно на локальном сервере.' : 'Сохранение истории чатов в браузере выключено. Состояние Кати и учтённые события сохраняются на локальном сервере.'));
     const fresh = node('button', 'panel-primary', '+ Новый разговор');
     fresh.addEventListener('click', newChat);
     content.append(fresh);
@@ -333,7 +350,7 @@ function openPanel(type) {
   } else if (type === 'settings') {
     const row = node('label', 'setting-row');
     const text = node('span');
-    text.append(node('strong', '', 'Сохранять историю'), node('small', '', 'Только в этом браузере, до 30 разговоров.'));
+    text.append(node('strong', '', 'Сохранять историю чатов'), node('small', '', 'В браузере, до 30 разговоров. Состояние Кати хранится отдельно.'));
     const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.checked = preferences.saveHistory;
     checkbox.addEventListener('change', () => {
       preferences.saveHistory = checkbox.checked;
@@ -342,27 +359,92 @@ function openPanel(type) {
         if (!preferences.saveHistory) { chats = []; localStorage.removeItem(STORE); }
         else saveHistory();
       } catch { notify('Браузер не разрешает сохранить настройку.'); }
-      notify(preferences.saveHistory ? 'История включена.' : 'История выключена. Сохранённые разговоры удалены.');
+      notify(preferences.saveHistory ? 'История чатов включена.' : 'История чатов в браузере удалена. Состояние Кати сохранено.');
     });
     row.append(text, checkbox); content.append(row);
     const modelRow = node('div', 'setting-row');
     const model = node('span');
     model.append(node('strong', '', 'Модель'), node('small', '', connection.model || 'Не подключена'));
     modelRow.append(model, node('span', 'connection', connection.configured ? '● Подключена' : 'Не подключена'));
-    content.append(modelRow, node('p', '', 'Поиск в интернете доступен помощнице автоматически, когда нужен для ответа. Стоимость ответов и поиска списывается с баланса NanoGPT.'));
+    content.append(modelRow, node('p', '', 'Перед ответом отдельный запрос к NanoGPT оценивает влияние сообщения на настроение и планы. Ответ и веб-поиск оплачиваются с того же баланса.'));
   } else if (type === 'profile') {
     content.append(node('p', '', 'Это ваше личное пространство для разговоров, идей и вопросов. Для локального теста регистрация не нужна.'));
-    content.append(node('p', '', 'История сохраняется на этом устройстве. При отправке сообщения текущий контекст передаётся NanoGPT для подготовки ответа.'));
+    content.append(node('p', '', 'История чатов — в браузере. Настроение, планы и сообщения, влияющие на состояние Кати, сохраняются на локальном сервере. При отправке сообщения контекст передаётся NanoGPT для обновления состояния и ответа.'));
     const button = node('button', 'panel-primary', 'Мои разговоры');
     button.addEventListener('click', () => openPanel('history')); content.append(button);
   } else if (type === 'menu') {
     const links = node('div', 'mobile-links');
-    for (const [label, target] of [['Как это работает', 'how'], ['Возможности', 'features'], ['Персонажи', 'characters'], ['История', 'history'], ['Настройки', 'settings']]) {
+    for (const [label, target] of [['Как это работает', 'how'], ['Возможности', 'features'], ['Персонажи', 'characters'], ['День Кати', 'life'], ['История', 'history'], ['Настройки', 'settings']]) {
       const button = node('button', '', label); button.addEventListener('click', () => openPanel(target)); links.append(button);
     }
     content.append(links);
   }
   if (!panel.open) panel.showModal();
+}
+
+function updateLife(status) {
+  lifeStatus = status;
+  $('#life-activity').textContent = `Сейчас: ${status.currentActivity.title}`;
+  $('#life-mood').textContent = `${status.mood.value}/5 · ${status.mood.label.toLowerCase()}`;
+  $('#life-mood').dataset.mood = status.mood.value;
+  $('#life-mood').setAttribute('aria-label', `Настроение ${status.mood.value} из 5: ${status.mood.label}`);
+  if (panel.open && openPanelType === 'life') {
+    const scrollTop = panel.scrollTop;
+    const content = $('#panel-content');
+    content.replaceChildren();
+    renderLifePanel(content);
+    panel.scrollTop = scrollTop;
+  }
+}
+
+function renderLifePanel(content) {
+  if (!lifeStatus) { content.append(node('p', '', 'Загружаем состояние Кати…')); return; }
+  const status = lifeStatus;
+  const summary = node('div', 'life-summary');
+  summary.append(node('span', 'life-eyebrow', 'СЕЙЧАС'), node('h3', '', status.currentActivity.title));
+  const mood = node('div', 'mood-scale');
+  mood.setAttribute('aria-label', `Настроение ${status.mood.value} из 5`);
+  for (let i = 1; i <= 5; i++) mood.append(node('span', i <= status.mood.value ? 'mood-point filled' : 'mood-point'));
+  mood.append(node('strong', '', `${status.mood.value}/5 · ${status.mood.label}`));
+  summary.append(mood, node('p', '', '1 — ужасное · 3 — среднее · 5 — отличное'));
+  content.append(summary);
+  if (!status.synchronization.caughtUp) content.append(node('p', 'life-sync-note', 'Есть ещё не учтённое сообщение. Повторите его отправку, чтобы обновить состояние.'));
+  const time = value => new Intl.DateTimeFormat('ru-RU', { timeZone: status.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value));
+  const categoryNames = { work: 'Работа', rest: 'Отдых', chores: 'Домашние дела' };
+  const dayButtons = node('div', 'life-day-buttons');
+  dayButtons.setAttribute('role', 'group');
+  dayButtons.setAttribute('aria-label', 'День расписания');
+  for (const [key, label] of [['today', 'Сегодня'], ['tomorrow', 'Завтра']]) {
+    const button = node('button', key === selectedLifeDay ? 'selected' : '', label);
+    button.setAttribute('aria-pressed', String(key === selectedLifeDay));
+    button.addEventListener('click', () => { selectedLifeDay = key; content.replaceChildren(); renderLifePanel(content); });
+    dayButtons.append(button);
+  }
+  content.append(dayButtons);
+  for (const [label, day] of [[selectedLifeDay === 'today' ? 'Сегодня' : 'Завтра', status.plans[selectedLifeDay]]]) {
+    const date = new Intl.DateTimeFormat('ru-RU', { timeZone: status.timeZone, day: 'numeric', month: 'long' }).format(new Date(`${day.date}T12:00:00Z`));
+    content.append(node('h3', 'schedule-heading', `${label} · ${date}`));
+    const list = node('ol', 'schedule-list');
+    const past = node('details', 'past-plans');
+    const pastList = node('ol', 'schedule-list');
+    const pastCount = day.items.filter(p => ['completed', 'before-start'].includes(p.status)).length;
+    past.append(node('summary', '', `Ранее сегодня · ${pastCount} ч`), pastList);
+    if (pastCount) content.append(past);
+    for (const plan of day.items) {
+      const item = node('li', `schedule-item ${plan.status}`);
+      item.append(node('span', 'schedule-time', `${time(plan.startsAt)}–${time(plan.endsAt)}`));
+      const details = node('div', 'schedule-description');
+      details.append(node('strong', '', plan.title), node('small', '', `${categoryNames[plan.category]}${plan.status === 'active' ? ' · сейчас' : plan.status === 'completed' ? ' · завершено' : plan.status === 'before-start' ? ' · до запуска' : ''}`));
+      item.append(details);
+      if (['completed', 'before-start'].includes(plan.status)) pastList.append(item);
+      else list.append(item);
+    }
+    content.append(list);
+  }
+  content.append(node('p', 'life-timezone', `Часовой пояс: ${status.timeZone}. Планы могут меняться по ходу дня.`));
+  const character = node('details', 'constant-character');
+  character.append(node('summary', '', 'Характер Кати · постоянный'), node('p', '', status.character.summary), node('p', '', status.character.principles));
+  content.append(character);
 }
 
 document.querySelectorAll('[data-panel]').forEach(button => button.addEventListener('click', () => openPanel(button.dataset.panel)));
@@ -373,17 +455,23 @@ panel.addEventListener('click', event => {
 });
 
 async function checkConnection() {
+  if (statusRefreshing) return;
+  statusRefreshing = true;
   try {
     const response = await fetch('/api/status');
     if (!response.ok) throw new Error();
     connection = await response.json();
+    if (connection.life) updateLife(connection.life);
     $('#composer-caption').textContent = connection.configured ? 'Ответы с источниками. Решения — за тобой.' : 'Для ответов нужен ключ NanoGPT в локальном .env.';
   } catch {
     connection = { configured: false, model: '' };
     $('#composer-caption').textContent = 'Сервер недоступен. Запустите прототип и обновите страницу.';
   }
+  statusRefreshing = false;
   updatePresence();
 }
 
 updateInput();
 void checkConnection();
+setInterval(() => { if (!busy) void checkConnection(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !busy) void checkConnection(); });

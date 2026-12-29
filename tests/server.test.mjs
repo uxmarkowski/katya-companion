@@ -5,7 +5,7 @@ import http from 'node:http';
 import { createApp } from '../server.mjs';
 
 async function withServer(options, run) {
-  const server = createApp(options);
+  const server = createApp({ analyzeEffect: async () => ({ moodDelta: 0, summary: 'Нейтральное сообщение.', changes: [] }), ...options });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const url = `http://127.0.0.1:${server.address().port}`;
@@ -35,6 +35,8 @@ test('real request shape: server-side key, trusted system prompt, conversation, 
     assert.deepEqual(data.sources, [{ url: 'https://example.com/news', title: 'Новость' }]);
     assert.equal(payload.model, 'anthropic/claude-sonnet-5:online');
     assert.equal(payload.messages[0].role, 'system');
+    assert.match(payload.messages[0].content, /Постоянный характер:/);
+    assert.match(payload.messages[0].content, /Настроение 3\/5/);
     assert.deepEqual(payload.messages.slice(1), messages);
     assert.ok(!JSON.stringify(data).includes('test-secret'));
   });
@@ -72,13 +74,46 @@ test('missing key is explicit; static file allowlist cannot expose .env or sourc
     assert.equal((await post(url)).status, 503);
     const status = await (await fetch(`${url}/api/status`)).json();
     assert.equal(status.configured, false);
-    for (const path of ['/.env', '/server.mjs', '/package.json', '/.git/config', '/%2eenv']) {
+    for (const path of ['/.env', '/server.mjs', '/life.mjs', '/.data/katya-state.json', '/package.json', '/.git/config', '/%2eenv']) {
       assert.equal((await fetch(`${url}${path}`)).status, 404);
     }
     const page = await fetch(url);
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     assert.match(await page.text(), /Ваше сообщение/);
+  });
+});
+
+test('real analyzer pipeline updates mood before reply, caches by message ID and exposes no future scenarios', async () => {
+  let analyses = 0;
+  let answers = 0;
+  await withServer({ apiKey: 'pipeline-secret', analyzeEffect: null, fetchImpl: async (_url, req) => {
+    const body = JSON.parse(req.body);
+    if (body.response_format) {
+      analyses++;
+      assert.equal(body.response_format.type, 'json_object');
+      assert.ok(!body.model.includes(':online'));
+      const input = JSON.parse(body.messages[1].content);
+      assert.equal(input.currentMessage, 'Ты молодец!');
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ moodDelta: 1, summary: 'Поддержал Катю.', changes: [] }) } }] });
+    }
+    answers++;
+    assert.match(body.messages[0].content, /Настроение 4\/5/);
+    assert.ok(!body.messages[0].content.includes('"scenario"'));
+    return Response.json({ choices: [{ message: { content: 'Спасибо, это приятно. Что у тебя нового?' } }] });
+  } }, async url => {
+    const request = { messageId: 'pipeline-message', messages: [{ role: 'user', content: 'Ты молодец!' }] };
+    const first = await (await post(url, request)).json();
+    const repeated = await (await post(url, request)).json();
+    assert.equal(first.life.mood.value, 4);
+    assert.equal(first.moodAtReply.value, 4);
+    assert.equal(repeated.content, first.content);
+    assert.equal(analyses, 1);
+    assert.equal(answers, 1);
+    const status = await (await fetch(`${url}/api/status`)).json();
+    assert.equal(status.life.synchronization.lastUserMessageId, request.messageId);
+    const visible = JSON.stringify({ first, status });
+    for (const field of ['scenario', 'outcomes', 'selected', 'refusalRoll', 'story', 'details']) assert.ok(!visible.includes(`"${field}"`));
   });
 });
 

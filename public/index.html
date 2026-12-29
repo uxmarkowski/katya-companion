@@ -29,6 +29,7 @@
       <button data-panel="how">Как это работает</button>
       <button data-panel="features">Возможности</button>
       <button data-panel="characters">Персонажи</button>
+      <button data-panel="life">День Кати</button>
     </nav>
     <div class="header-actions">
       <button class="history-button" data-panel="history"><svg class="icon"><use href="#i-history"/></svg><span>История</span></button>
@@ -40,6 +41,10 @@
 
   <main class="main" id="main">
     <div class="presence" id="presence" role="status"><span class="status-dot"></span><span id="presence-text">Подключаемся…</span></div>
+    <div class="life-strip" aria-label="Статус Кати">
+      <button data-panel="life" class="life-activity" id="life-activity">Узнаём, чем занята Катя…</button>
+      <button data-panel="life" class="life-mood" id="life-mood" aria-label="Настроение Кати">Настроение —</button>
+    </div>
 
     <section class="stage" aria-label="Ваш ИИ-собеседник">
       <div class="intro" id="intro">
