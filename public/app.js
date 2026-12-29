@@ -328,7 +328,7 @@ function openPanel(type) {
       const row = node('div', 'history-row');
       const button = node('button', 'history-item');
       const body = node('div', 'history-item-main');
-      body.append(node('strong', '', chat.messages.find(m => m.role === 'user')?.content.slice(0, 90) || 'Разговор'));
+      body.append(node('strong', '', chat.messages.find(m => m.role === 'user')?.content || 'Разговор'));
       const time = node('time', '', new Date(chat.updatedAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
       time.dateTime = new Date(chat.updatedAt).toISOString();
       body.append(time); button.append(body, node('span', '', '↗'));
