@@ -1,0 +1,16 @@
+import { readFile, mkdir, writeFile, cp } from 'node:fs/promises';
+import { resolve } from 'node:path';
+const root = resolve(import.meta.dirname, '..');
+const parts = [];
+for (const path of ['core/persona.js', 'core/user-context.js', 'core/life.js', 'core/nano.js']) parts.push((await readFile(resolve(root, path), 'utf8')).replace(/^export (?=(?:function|class|const)\b)/gm, ''));
+const files = { '/': ['index.html','text/html; charset=utf-8'], '/index.html':['index.html','text/html; charset=utf-8'], '/app.js':['app.js','text/javascript; charset=utf-8'], '/styles.css':['styles.css','text/css; charset=utf-8'], '/schedule.js':['schedule.js','text/javascript; charset=utf-8'], '/persona.js':['persona.js','text/javascript; charset=utf-8'], '/favicon.svg':['favicon.svg','image/svg+xml'], '/assets/katya-transparent.png':['assets/katya-transparent.png','image/png'] };
+const assets = {};
+for (const [url,[file,type]] of Object.entries(files)) assets[url] = { type, bytes:(await readFile(resolve(root,'public',file))).toString('base64') };
+parts.push(`const SITE_ASSETS = ${JSON.stringify(assets)};`);
+parts.push(await readFile(resolve(root,'worker/hosted.js'),'utf8'));
+await mkdir(resolve(root,'dist/server'),{recursive:true});
+await mkdir(resolve(root,'dist/.openai'),{recursive:true});
+await writeFile(resolve(root,'dist/server/index.js'),parts.join('\n\n'));
+await cp(resolve(root,'.openai/hosting.json'),resolve(root,'dist/.openai/hosting.json'));
+await cp(resolve(root,'drizzle'),resolve(root,'dist/drizzle'),{recursive:true});
+console.log('Built portable Worker, embedded assets and D1 migrations.');
