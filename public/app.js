@@ -1,4 +1,5 @@
 import { katya } from '/persona.js';
+import { groupSleepPlans } from '/schedule.js';
 
 const $ = selector => document.querySelector(selector);
 const main = $('#main');
@@ -383,7 +384,7 @@ function openPanel(type) {
     const model = node('span');
     model.append(node('strong', '', 'Модель'), node('small', '', connection.model || 'Не подключена'));
     modelRow.append(model, node('span', 'connection', connection.configured ? '● Подключена' : 'Не подключена'));
-    content.append(modelRow, node('p', '', 'Катя запоминает то, что вы рассказываете о себе, и учитывает настроение. Обработка сообщений и веб-поиск оплачиваются с баланса NanoGPT.'));
+    content.append(modelRow, node('p', 'settings-note', 'Катя запоминает то, что вы рассказываете о себе, и учитывает настроение. Обработка сообщений и веб-поиск оплачиваются с баланса NanoGPT.'));
   } else if (type === 'profile') {
     content.append(node('p', '', 'Здесь — сведения, которые вы сами рассказали Кате. Можно поправить их в разговоре или сбросить весь контекст в истории.'));
     if (!userContext.facts.length) content.append(node('p', '', 'Пока ничего не знаю о тебе. Расскажи, чем увлекаешься или над чем сейчас работаешь.'));
@@ -535,10 +536,11 @@ function renderLifePanel(content) {
     const list = node('ol', 'schedule-list');
     const past = node('details', 'past-plans');
     const pastList = node('ol', 'schedule-list');
-    const pastCount = day.items.filter(p => ['completed', 'before-start'].includes(p.status)).length;
+    const groupedPlans = groupSleepPlans(day.items);
+    const pastCount = groupedPlans.filter(p => ['completed', 'before-start'].includes(p.status)).reduce((hours, p) => hours + (p.endsAt - p.startsAt) / 3600000, 0);
     past.append(node('summary', '', `Ранее сегодня · ${pastCount} ч`), pastList);
     if (pastCount) content.append(past);
-    for (const plan of day.items) {
+    for (const plan of groupedPlans) {
       const item = node('li', `schedule-item ${plan.status}`);
       item.append(node('span', 'schedule-time', `${time(plan.startsAt)}–${time(plan.endsAt)}`));
       const details = node('div', 'schedule-description');

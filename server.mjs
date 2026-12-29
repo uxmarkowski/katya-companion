@@ -22,6 +22,7 @@ const assets = new Map([
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/schedule.js', ['schedule.js', 'text/javascript; charset=utf-8']],
   ['/persona.js', ['persona.js', 'text/javascript; charset=utf-8']],
   ['/assets/character.png', ['assets/character.png', 'image/png']],
   ['/assets/katya-transparent.png', ['assets/katya-transparent.png', 'image/png']],
