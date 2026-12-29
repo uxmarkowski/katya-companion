@@ -1,0 +1,13 @@
+{
+  "name": "your-ai-companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Character-based NanoGPT web prototype",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" }
+}
